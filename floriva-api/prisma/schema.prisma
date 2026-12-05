@@ -1,0 +1,338 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────────
+
+enum Role {
+  ADMIN
+  STAF
+}
+
+enum StatusPesanan {
+  MENUNGGU_KONFIRMASI
+  MENUNGGU_PEMBAYARAN
+  DIKONFIRMASI
+  SEDANG_DIPROSES
+  SIAP_DIKIRIM
+  DALAM_PENGIRIMAN
+  SELESAI
+  DIBATALKAN
+}
+
+enum StatusPembayaran {
+  BELUM_BAYAR
+  DP
+  LUNAS
+}
+
+enum StatusPengiriman {
+  MENUNGGU
+  DALAM_PENGIRIMAN
+  TERKIRIM
+  GAGAL
+}
+
+// ─── Models ───────────────────────────────────────────────────────────────────
+
+model User {
+  id        String   @id @default(cuid())
+  nama      String
+  email     String   @unique
+  password  String
+  role      Role     @default(STAF)
+  telepon   String?
+  foto      String?
+  aktif     Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  pesananDitugaskan Pesanan[]     @relation("AssignedStaf")
+  fotoUpload        FotoRangkaian[]
+  aktivitas         LogAktivitas[]
+
+  @@map("users")
+}
+
+model Kategori {
+  id          String    @id @default(cuid())
+  nama        String
+  slug        String    @unique
+  deskripsi   String?   @db.Text
+  gambar      String?
+  aktif       Boolean   @default(true)
+  urutan      Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  produk      Produk[]
+
+  @@map("kategoris")
+}
+
+model Produk {
+  id          String   @id @default(cuid())
+  nama        String
+  slug        String   @unique
+  deskripsi   String?  @db.Text
+  harga       Int
+  hargaCoret  Int?
+  stok        Int      @default(0)
+  gambar      String?
+  gambarLain  String?  @db.Text  // JSON array of URLs
+  kategoriId  String
+  aktif       Boolean  @default(true)
+  featured    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  kategori    Kategori @relation(fields: [kategoriId], references: [id])
+  itemPesanan ItemPesanan[]
+  stokLog     StokLog[]
+  produkAcara ProdukAcara[]
+
+  @@map("produks")
+}
+
+model Pesanan {
+  id              String          @id @default(cuid())
+  nomorPesanan    String          @unique
+  namaPelanggan   String
+  telepon         String
+  alamatPengiriman String?        @db.Text
+  catatan         String?         @db.Text
+  totalHarga      Int
+  diskon          Int             @default(0)
+  kodeVoucher     String?
+  statusPesanan   StatusPesanan   @default(MENUNGGU_KONFIRMASI)
+  assignedStafId  String?
+  tanggalPesan    DateTime        @default(now())
+  tanggalKirim    DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  staf            User?           @relation("AssignedStaf", fields: [assignedStafId], references: [id])
+  itemPesanan     ItemPesanan[]
+  pembayaran      Pembayaran?
+  pengiriman      Pengiriman?
+  fotoRangkaian   FotoRangkaian[]
+  kendala         Kendala[]
+  riwayatStatus   RiwayatStatusPesanan[]
+
+  @@map("pesanans")
+}
+
+model ItemPesanan {
+  id        String  @id @default(cuid())
+  pesananId String
+  produkId  String
+  namaProduk String
+  harga     Int
+  jumlah    Int
+  subtotal  Int
+
+  pesanan   Pesanan @relation(fields: [pesananId], references: [id], onDelete: Cascade)
+  produk    Produk  @relation(fields: [produkId], references: [id])
+
+  @@map("item_pesanans")
+}
+
+model Pembayaran {
+  id              String           @id @default(cuid())
+  pesananId       String           @unique
+  jumlahDP        Int?
+  jumlahTotal     Int
+  jumlahDibayar   Int              @default(0)
+  status          StatusPembayaran @default(BELUM_BAYAR)
+  metodePembayaran String?
+  buktiBayar      String?
+  tanggalBayar    DateTime?
+  catatan         String?          @db.Text
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  pesanan         Pesanan          @relation(fields: [pesananId], references: [id], onDelete: Cascade)
+
+  @@map("pembayarans")
+}
+
+model Pengiriman {
+  id              String           @id @default(cuid())
+  pesananId       String           @unique
+  alamat          String           @db.Text
+  kurir           String?
+  nomorResi       String?
+  status          StatusPengiriman @default(MENUNGGU)
+  tanggalKirim    DateTime?
+  tanggalTerima   DateTime?
+  catatan         String?          @db.Text
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  pesanan         Pesanan          @relation(fields: [pesananId], references: [id], onDelete: Cascade)
+
+  @@map("pengiriman")
+}
+
+model FotoRangkaian {
+  id        String   @id @default(cuid())
+  pesananId String
+  stafId    String
+  url       String
+  keterangan String?
+  createdAt DateTime @default(now())
+
+  pesanan   Pesanan  @relation(fields: [pesananId], references: [id], onDelete: Cascade)
+  staf      User     @relation(fields: [stafId], references: [id])
+
+  @@map("foto_rangkaians")
+}
+
+model Kendala {
+  id          String   @id @default(cuid())
+  pesananId   String
+  deskripsi   String   @db.Text
+  statusSelesai Boolean @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  pesanan     Pesanan  @relation(fields: [pesananId], references: [id], onDelete: Cascade)
+
+  @@map("kendalas")
+}
+
+model StokLog {
+  id        String   @id @default(cuid())
+  produkId  String
+  perubahan Int      // + untuk masuk, - untuk keluar
+  keterangan String?
+  createdAt DateTime @default(now())
+
+  produk    Produk   @relation(fields: [produkId], references: [id])
+
+  @@map("stok_logs")
+}
+
+model LogAktivitas {
+  id        String   @id @default(cuid())
+  userId    String
+  aksi      String
+  detail    String?  @db.Text
+  ip        String?
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@map("log_aktivitas")
+}
+
+// ─── Model Tambahan (sesuai PRD) ──────────────────────────────────────────────
+
+model Acara {
+  id          String   @id @default(cuid())
+  nama        String
+  slug        String   @unique
+  deskripsi   String?
+  icon        String?
+  aktif       Boolean  @default(true)
+  urutan      Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  produkAcara ProdukAcara[]
+
+  @@map("acaras")
+}
+
+model ProdukAcara {
+  id       String @id @default(cuid())
+  produkId String
+  acaraId  String
+
+  produk   Produk @relation(fields: [produkId], references: [id], onDelete: Cascade)
+  acara    Acara  @relation(fields: [acaraId], references: [id], onDelete: Cascade)
+
+  @@unique([produkId, acaraId])
+  @@map("produk_acaras")
+}
+
+model Banner {
+  id         String   @id @default(cuid())
+  judul      String
+  subjudul   String?
+  gambar     String?
+  linkTujuan String?
+  urutan     Int      @default(0)
+  aktif      Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("banners")
+}
+
+model Promosi {
+  id              String   @id @default(cuid())
+  nama            String
+  deskripsi       String?  @db.Text
+  tipe            String   // PERSEN | NOMINAL
+  nilai           Int
+  kodeVoucher     String?  @unique
+  minPembelian    Int      @default(0)
+  maxDiskon       Int?
+  batasPenggunaan Int?
+  totalDigunakan  Int      @default(0)
+  tanggalMulai    DateTime
+  tanggalSelesai  DateTime
+  aktif           Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("promosis")
+}
+
+model FAQ {
+  id         String   @id @default(cuid())
+  pertanyaan String   @db.Text
+  jawaban    String   @db.Text
+  kategori   String?
+  urutan     Int      @default(0)
+  aktif      Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("faqs")
+}
+
+model PengaturanToko {
+  id        String   @id @default(cuid())
+  kunci     String   @unique
+  nilai     String   @db.Text
+  deskripsi String?
+  updatedAt DateTime @updatedAt
+
+  @@map("pengaturan_tokos")
+}
+
+model RiwayatStatusPesanan {
+  id         String   @id @default(cuid())
+  pesananId  String
+  statusLama String?
+  statusBaru String
+  catatan    String?  @db.Text
+  diubahOleh String?
+  createdAt  DateTime @default(now())
+
+  pesanan    Pesanan  @relation(fields: [pesananId], references: [id], onDelete: Cascade)
+
+  @@map("riwayat_status_pesanans")
+}
+
+
